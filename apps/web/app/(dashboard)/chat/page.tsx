@@ -56,6 +56,17 @@ const statusColors: Record<string, string> = {
   HUMAN_ACTIVE: 'bg-green-100 text-green-700',
   CLOSED: 'bg-gray-100 text-gray-500',
 }
+// Plataforma/site de origem: nome do canal (ex.: "NuSystem Idiomas") + domínio gravado pelo widget, quando houver
+function origemLabel(conv: any): string {
+  const base = channelLabel(conv?.channel?.type)
+  const nome = conv?.channel?.name
+  const site = (conv?.contact?.variables as any)?.site
+  const partes = [base]
+  if (nome && nome !== base) partes.push(nome)
+  else if (site) partes.push(site)
+  return partes.join(' · ')
+}
+
 const statusLabels: Record<string, string> = {
   AI_ACTIVE: 'IA Ativa', WAITING_HUMAN: 'Em Espera', HUMAN_ACTIVE: 'Humano', CLOSED: 'Encerrada',
 }
@@ -525,6 +536,12 @@ function ChatPageContent() {
     mutationFn: (id: string) => api.post(`/conversations/${id}/close`),
     onSuccess: () => { qc.invalidateQueries({ queryKey: ['conversations'] }); setSelected(null) },
   })
+  const mudarStatus = (id: string, novo: string) => {
+    if (novo === 'HUMAN_ACTIVE') assumeMutation.mutate(id)
+    else if (novo === 'AI_ACTIVE') transferMutation.mutate({ id, to: 'ai' })
+    else if (novo === 'WAITING_HUMAN') transferMutation.mutate({ id, to: 'human' })
+    else if (novo === 'CLOSED') closeMutation.mutate(id)
+  }
   const deleteMessageMutation = useMutation({
     mutationFn: (messageId: string) => api.delete(`/conversations/${selected.id}/messages/${messageId}`),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['messages', selected?.id] }),
@@ -635,8 +652,8 @@ function ChatPageContent() {
                     <span className={cn('font-medium text-sm truncate', (conv.unreadCount || 0) > 0 ? 'text-gray-900 font-semibold' : 'text-gray-900')}>
                       {conv.contact?.name || conv.contact?.phone || 'Desconhecido'}
                     </span>
-                    <span className="text-xs text-gray-400 shrink-0">{channelLabel(conv.channel?.type)}</span>
-                  </div>
+                    </div>
+                  <p className="text-[11px] text-gray-400 truncate mb-0.5" title={(conv.contact?.variables as any)?.site || undefined}>{origemLabel(conv)}</p>
                   <p className={cn('text-xs truncate', (conv.unreadCount || 0) > 0 ? 'text-gray-700 font-medium' : 'text-gray-400')}>
                     {conv.messages?.[0]?.content || 'Sem mensagens'}
                   </p>
@@ -678,7 +695,7 @@ function ChatPageContent() {
             <div className="min-w-0">
               <h3 className="font-semibold text-gray-900 truncate">{selected.contact?.name || selected.contact?.phone || 'Desconhecido'}</h3>
               <p className="text-xs text-gray-400">
-                {channelLabel(selected.channel?.type)} ·{' '}
+                {origemLabel(selected)} ·{' '}
                 <span className={cn('font-medium', {
                   'text-blue-600': selected.status === 'AI_ACTIVE',
                   'text-yellow-600': selected.status === 'WAITING_HUMAN',
@@ -692,6 +709,17 @@ function ChatPageContent() {
             </div>
             <div className="flex items-center gap-1.5 shrink-0">
               {selected.contactId && <AddToListButton contactId={selected.contactId} onManage={() => setShowManageLists(true)} />}
+              <select
+                value={selected.status}
+                title="Mudar status da conversa"
+                onChange={(e) => mudarStatus(selected.id, e.target.value)}
+                className="h-7 text-xs border border-gray-200 rounded-md px-1 bg-white text-gray-600"
+              >
+                <option value="AI_ACTIVE">IA Ativa</option>
+                <option value="WAITING_HUMAN">Em Espera</option>
+                <option value="HUMAN_ACTIVE">Humano</option>
+                <option value="CLOSED">Encerrada (atendido)</option>
+              </select>
               {selected.status === 'WAITING_HUMAN' && (
                 <Button size="sm" onClick={() => assumeMutation.mutate(selected.id)} disabled={assumeMutation.isPending} className="bg-green-600 hover:bg-green-700 text-white h-7 text-xs">
                   <UserCheck className="w-3 h-3 mr-1" />Assumir
