@@ -7,7 +7,7 @@ export const TERMS_TEXT = `TERMO DE ACEITE — CONTRATO DE ASSINATURA SYNCROFLOW
 Data de vigência: 15 de julho de 2026
 
 1. OBJETO
-O presente Termo regula a contratação dos planos de assinatura da plataforma SyncroFlow, desenvolvida e operada pela NuClick Tech, pessoa jurídica de direito privado, doravante denominada CONTRATADA.
+O presente Termo regula a contratação dos planos de assinatura da plataforma SyncroFlow, desenvolvida e operada pela NuSystem Tech, pessoa jurídica de direito privado, doravante denominada CONTRATADA.
 
 2. SERVIÇOS CONTRATADOS
 Ao assinar um plano (Starter, Pro ou Business), o CONTRATANTE terá acesso à plataforma SyncroFlow pelo período contratado, com os créditos e recursos descritos no plano escolhido no momento da contratação.
@@ -43,4 +43,4 @@ As partes elegem o foro da Comarca de Juiz de Fora/MG para dirimir quaisquer con
 10. ACEITE
 Ao clicar em "Li e aceito os termos do contrato de assinatura", o CONTRATANTE declara ter lido, compreendido e concordado integralmente com os termos acima, sendo este aceite eletrônico válido como manifestação de vontade nos termos do art. 10 da MP 2.200-2/2001.
 
-NuClick Tech — contato@syncroflow.io`
+NuSystem Tech — contato@syncroflow.io`
