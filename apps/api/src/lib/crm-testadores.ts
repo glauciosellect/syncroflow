@@ -2,7 +2,7 @@ import axios from 'axios'
 import { prisma } from './prisma'
 import { logger } from './logger'
 
-// Envia os cadastros do SyncroFlow para o painel "Testadores" do CRM NuClick.
+// Envia os cadastros do SyncroFlow para o painel "Testadores" do CRM NuSystem.
 // Ativa só se CRM_INGEST_KEY estiver definida (mesma chave do CRM). Nunca derruba a API.
 //   CRM_INGEST_KEY   obrigatória
 //   CRM_INGEST_URL   opcional (padrão: https://nuclick-crm.vercel.app/api/leads/ingest)

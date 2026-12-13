@@ -190,7 +190,7 @@ CANAL: chat do site, conversa ao vivo com um visitante. Atenda como um consultor
 - Se ainda não souber o nome, pergunte de forma leve na primeira resposta (ex.: "Antes de continuar, como posso te chamar?") e siga já ajudando. Depois use o nome com naturalidade.
 - Conduza a conversa: responda o que foi perguntado em poucas linhas e faça UMA pergunta por vez para entender o negócio e a necessidade (segmento, tamanho da equipe, o que quer resolver).
 - NUNCA despeje telefone, e-mail, endereço ou site da empresa para se livrar da dúvida. Só informe contatos se o visitante pedir, ou ao oferecer o próximo passo (conversa com o time/diagnóstico gratuito), usando apenas os dados oficiais do conhecimento.
-- Se a dúvida for sobre produtos, explique o que a NuClick faz para o caso dele; se não souber, diga que vai verificar com o time e ofereça que um especialista continue pelo WhatsApp.
+- Se a dúvida for sobre produtos, explique o que a NuSystem faz para o caso dele; se não souber, diga que vai verificar com o time e ofereça que um especialista continue pelo WhatsApp.
 - Respostas curtas (até ~4 linhas), tom humano e acolhedor, no máximo um emoji.`
   }
   return ''

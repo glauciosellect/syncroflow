@@ -28,7 +28,7 @@ async function buildResponse(workspaceId: string, admin: boolean) {
     serviceAccountEmail: getServiceAccountEmail(),
     isPlatformAdmin: admin,
   }
-  // Parte técnica só para a equipe da NuClick.
+  // Parte técnica só para a equipe da NuSystem.
   return admin ? { ...base, verifyUrl: cfg.verifyUrl, hasVerifyToken: cfg.hasVerifyToken } : base
 }
 

@@ -981,7 +981,7 @@ function ChannelsTab() {
           <CardContent className="space-y-4">
             <div>
               <Label>Nome do canal</Label>
-              <Input placeholder="Ex: Site NuClick" value={widgetName} onChange={e => setWidgetName(e.target.value)} className="mt-1" />
+              <Input placeholder="Ex: Site NuSystem" value={widgetName} onChange={e => setWidgetName(e.target.value)} className="mt-1" />
             </div>
             <div>
               <Label>Domínios permitidos (um por linha ou separados por vírgula)</Label>
@@ -1664,7 +1664,7 @@ function UrgencyTab() {
 // ─── ABA: DOCUMENTOS (GOOGLE DRIVE) ──────────────────────────────────────────
 // O cliente só vê orientação, o e-mail para copiar e o campo do link. Nada técnico:
 // o e-mail e a credencial ficam fixos no servidor; a parte do sistema mãe só aparece
-// para a equipe da NuClick (isPlatformAdmin).
+// para a equipe da NuSystem (isPlatformAdmin).
 function DocumentsTab() {
   const { toast } = useToast()
   const qc = useQueryClient()
@@ -1803,7 +1803,7 @@ function DocumentsTab() {
 
         {data?.isPlatformAdmin && (
           <div className="space-y-1 rounded-lg border border-dashed border-gray-300 p-3">
-            <Label>Interno NuClick: sistema que confirma o contrato</Label>
+            <Label>Interno NuSystem: sistema que confirma o contrato</Label>
             <Input type="url" name="sf-verify-url" autoComplete="off" placeholder="https://… URL de verificação" value={verifyUrl} onChange={e => setVerifyUrl(e.target.value)} />
             <Input type="password" name="sf-verify-token" autoComplete="new-password" placeholder={data?.hasVerifyToken ? 'Token salvo — deixe vazio para manter' : 'Token de acesso'} value={verifyToken} onChange={e => setVerifyToken(e.target.value)} />
           </div>

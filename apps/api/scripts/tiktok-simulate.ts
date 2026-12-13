@@ -33,7 +33,7 @@ const fakeTikTok = http.createServer((req, res) => {
     apiCalls.push({ method: req.method || '', path: url.pathname, headers: req.headers, body })
     const ok = (data: unknown) => res.end(JSON.stringify({ code: 0, message: 'OK', data }))
     if (url.pathname.endsWith('/tt_user/oauth2/token/')) return ok({ access_token: 'AT1', refresh_token: 'RT1', expires_in: 86400, open_id: BUSINESS_ID })
-    if (url.pathname.endsWith('/business/get/')) return ok({ username: 'nuclick', display_name: 'NuClick' })
+    if (url.pathname.endsWith('/business/get/')) return ok({ username: 'nuclick', display_name: 'NuSystem' })
     if (url.pathname.endsWith('/business/comment/list/')) {
       return ok({
         comments: [

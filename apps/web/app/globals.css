@@ -464,7 +464,7 @@
   .sf-glow, .sf-sweep::after, .sf-rise { animation: none !important; }
 }
 
-/* ── NuClick Dashboard Master v1.0 — tokens semânticos (Light/Dark) ─────────
+/* ── NuSystem Dashboard Master v1.0 — tokens semânticos (Light/Dark) ─────────
    Usados pelo Dashboard e pelo Comercial. Nada de cor solta nos componentes. */
 :root {
   --nc-bg: #F4F7FB; --nc-surface: #FFFFFF; --nc-surface-elevated: #FFFFFF; --nc-surface-muted: #EDF2F8;
