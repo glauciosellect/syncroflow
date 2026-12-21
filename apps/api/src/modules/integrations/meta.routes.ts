@@ -154,6 +154,23 @@ async function getPagesWithInstagram(userToken: string): Promise<MetaPage[]> {
   return pages
 }
 
+// Inscreve a conta IG (fluxo "Instagram API with Instagram Login") para receber webhooks.
+// Diferente do fluxo via Pagina/Facebook, aqui a inscricao e feita no graph.instagram.com
+// usando o ID da conta IG e o token de usuario do Instagram (sem pageId).
+async function setupInstagramLoginWebhook(igAccountId: string, accessToken: string, channelId: string) {
+  const webhookUrl = `${API_URL}/webhooks/meta/${channelId}`
+  try {
+    const res = await axios.post(
+      `https://graph.instagram.com/v21.0/${igAccountId}/subscribed_apps`,
+      null,
+      { params: { subscribed_fields: 'messages', access_token: accessToken } }
+    )
+    console.log(`[META-OAUTH][IG-LOGIN] Webhook inscrito para igUserId ${igAccountId} -> ${webhookUrl}:`, JSON.stringify(res.data))
+  } catch (err: any) {
+    console.error('[META-OAUTH][IG-LOGIN] Erro ao inscrever webhook:', err?.response?.data || err?.message)
+  }
+}
+
 export async function metaIntegrationRoutes(app: FastifyInstance) {
   // Inicia fluxo OAuth — redireciona para Meta Login
   // GET /integrations/meta/connect?token=JWT&type=instagram|facebook
@@ -250,8 +267,9 @@ export async function metaIntegrationRoutes(app: FastifyInstance) {
           igName: ig.name,
           tokenExpiresAt: new Date(Date.now() + 60 * 24 * 60 * 60 * 1000).toISOString(),
         }
+        let igChannelId: string
         if (!existing) {
-          await prisma.channel.create({
+          const created = await prisma.channel.create({
             data: {
               workspaceId,
               type: 'INSTAGRAM',
@@ -259,12 +277,16 @@ export async function metaIntegrationRoutes(app: FastifyInstance) {
               config: configData,
             },
           })
+          igChannelId = created.id
         } else {
           await prisma.channel.update({
             where: { id: existing.id },
             data: { config: { ...(existing.config as any), ...configData } },
           })
+          igChannelId = existing.id
         }
+        // Inscreve o webhook da conta IG para este app receber os DMs (fluxo instagram-login).
+        await setupInstagramLoginWebhook(ig.igUserId, ig.accessToken, igChannelId)
         const successMsg = ig.username ? `Conectado: @${ig.username}` : 'Instagram conectado'
         return reply.redirect(`${FRONTEND_URL}/settings?meta_success=${encodeURIComponent(successMsg)}`)
       } catch (err: any) {
@@ -424,6 +446,10 @@ export async function metaIntegrationRoutes(app: FastifyInstance) {
           where: { id: channelId },
           data: { config: { ...config, accessToken: newToken, tokenExpiresAt: expiresAt } },
         })
+        // Reinscreve o webhook com o token renovado (fluxo instagram-login).
+        if (config.igAccountId) {
+          await setupInstagramLoginWebhook(config.igAccountId, newToken, channelId)
+        }
         return reply.send({ ok: true, expiresAt })
       } catch (err: any) {
         console.error('[META-OAUTH][IG-LOGIN] Erro ao renovar token:', err?.response?.data || err?.message)
