@@ -1239,8 +1239,15 @@ const ALL_TOOLS = [
     name: 'verificar_estoque',
     label: 'Verificar Estoque',
     icon: '🏪',
-    description: 'Consulta a disponibilidade de produtos na Nuvemshop em tempo real durante a conversa.',
-    requires: 'Nuvemshop conectada',
+    description: 'Consulta a disponibilidade na Nuvemshop/Shopify ou, se houver catálogo conectado, usa o catálogo publicado da loja.',
+    requires: 'Nuvemshop/Shopify ou Catálogo conectado',
+  },
+  {
+    name: 'buscar_produto',
+    label: 'Buscar Produto',
+    icon: '📚',
+    description: 'Consulta o catálogo publicado da Nana House antes de falar de produtos, preços, promoções ou links. Devolve até 5 itens e nunca inventa dados.',
+    requires: 'Catálogo da Loja conectado',
   },
   {
     name: 'transferir_para_humano',

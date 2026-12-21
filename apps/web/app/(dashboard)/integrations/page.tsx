@@ -19,6 +19,8 @@ const ECOMMERCE_PLATFORMS = [
   { id: 'shopify',      name: 'Shopify',       description: 'Plataforma global de e-commerce',           logo: '🏪', color: '#96BF48', auth: 'oauth' },
   { id: 'tiktokshop',   name: 'TikTok Shop',   description: 'Comércio social em crescimento',            logo: '🎵', color: '#FF0050', auth: 'oauth' },
   { id: 'shopee',       name: 'Shopee',         description: 'Marketplace com grande base no Brasil',    logo: '🧡', color: '#EE4D2D', auth: 'oauth' },
+  { id: 'catalogo',     name: 'Catálogo da Loja', description: 'Catálogo público consultável por URL e chave de API', logo: '📚', color: '#7C3AED', auth: 'apikey',
+    keyLabel: 'Chave da API', keyPlaceholder: 'cole a chave do catálogo', urlLabel: 'URL base da loja', urlPlaceholder: 'https://www.nanahouse.com.br' },
 ]
 
 const CRM_PLATFORMS = [
@@ -108,7 +110,7 @@ export default function IntegrationsPage() {
   const { data: automations = [] } = useQuery<Automation[]>({
     queryKey: ['ecommerce-automations', selectedIntegration?.id],
     queryFn: () => api.get(`/ecommerce/integrations/${selectedIntegration!.id}/automations`).then(r => r.data),
-    enabled: !!selectedIntegration,
+    enabled: !!selectedIntegration && selectedIntegration.platform !== 'catalogo',
   })
 
   const { data: crmConnections = [], isLoading: loadingCrm } = useQuery<CrmConnection[]>({
@@ -163,6 +165,25 @@ export default function IntegrationsPage() {
       setSelectedIntegration(null)
       toast({ title: 'Integração desconectada' })
     },
+  })
+
+  const connectCatalogoMutation = useMutation({
+    mutationFn: ({ baseUrl, apiKey }: { baseUrl: string; apiKey: string }) =>
+      api.post('/ecommerce/integrations/catalogo', { baseUrl, apiKey, nome: 'Nana House' }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['ecommerce-integrations'] })
+      setApiKeyForm(p => ({ ...p, catalogo: { key: '', url: '' } }))
+      toast({ title: 'Catálogo conectado e testado!' })
+    },
+    onError: (err: any) => toast({ title: err?.response?.data?.error ?? 'Erro ao conectar catálogo', variant: 'destructive' }),
+  })
+
+  const testCatalogoMutation = useMutation({
+    mutationFn: () => api.post('/ecommerce/integrations/catalogo/testar').then(r => r.data),
+    onSuccess: (data: { ok: boolean; produtos: number; latenciaMs: number }) => {
+      toast({ title: `Conexão OK — ${data.produtos} produto(s) em ${data.latenciaMs}ms` })
+    },
+    onError: (err: any) => toast({ title: err?.response?.data?.error ?? 'Falha no teste', variant: 'destructive' }),
   })
 
   const createAutomationMutation = useMutation({
@@ -363,9 +384,17 @@ export default function IntegrationsPage() {
                   </span>
                 </div>
                 <div className="flex gap-2">
-                  <Button variant="outline" size="sm" onClick={() => setShowNewAutomation(true)}>
-                    <Plus className="w-4 h-4 mr-1" /> Nova Automação
-                  </Button>
+                  {selectedIntegration.platform === 'catalogo' ? (
+                    <Button variant="outline" size="sm" onClick={() => testCatalogoMutation.mutate()}
+                      disabled={testCatalogoMutation.isPending}>
+                      {testCatalogoMutation.isPending ? <Loader2 className="w-4 h-4 mr-1 animate-spin" /> : <Plug className="w-4 h-4 mr-1" />}
+                      Testar conexão
+                    </Button>
+                  ) : (
+                    <Button variant="outline" size="sm" onClick={() => setShowNewAutomation(true)}>
+                      <Plus className="w-4 h-4 mr-1" /> Nova Automação
+                    </Button>
+                  )}
                   <Button variant="outline" size="sm" className="text-red-600 hover:text-red-700 hover:bg-red-50"
                     onClick={() => disconnectEcommerceMutation.mutate(selectedIntegration.id)}
                     disabled={disconnectEcommerceMutation.isPending}>
@@ -375,7 +404,7 @@ export default function IntegrationsPage() {
                 </div>
               </div>
 
-              {showNewAutomation && (
+              {showNewAutomation && selectedIntegration.platform !== 'catalogo' && (
                 <div className="border rounded-xl p-4 space-y-4 bg-muted/30">
                   <h3 className="font-semibold text-sm">Nova Automação</h3>
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -412,6 +441,7 @@ export default function IntegrationsPage() {
                 </div>
               )}
 
+              {selectedIntegration.platform !== 'catalogo' && (
               <div className="space-y-2">
                 <h3 className="font-semibold text-sm">Automações ({automations.length})</h3>
                 {automations.length === 0 ? (
@@ -442,6 +472,12 @@ export default function IntegrationsPage() {
                   </div>
                 ))}
               </div>
+              )}
+              {selectedIntegration.platform === 'catalogo' && (
+                <p className="text-sm text-muted-foreground">
+                  Use a tool <strong>buscar_produto</strong> no agente para consultar produtos, preços e links deste catálogo. A chave fica criptografada e nunca é exibida aqui.
+                </p>
+              )}
             </div>
           )}
 
@@ -492,7 +528,33 @@ export default function IntegrationsPage() {
                             <p className="text-xs text-muted-foreground">{platform.description}</p>
                           </div>
                         </div>
-                        {platform.id === 'shopify' && shopifyPrompt ? (
+                        {platform.auth === 'apikey' ? (
+                          <div className="space-y-2">
+                            <div className="flex items-center gap-1.5">
+                              <Key className="w-3 h-3 text-muted-foreground" />
+                              <label className="text-xs font-medium">{(platform as any).urlLabel}</label>
+                            </div>
+                            <input className="w-full px-3 py-2 text-sm border rounded-lg bg-background"
+                              placeholder={(platform as any).urlPlaceholder} value={getFormVal(platform.id, 'url')}
+                              onChange={e => setFormVal(platform.id, 'url', e.target.value)} />
+                            <div className="flex items-center gap-1.5">
+                              <Key className="w-3 h-3 text-muted-foreground" />
+                              <label className="text-xs font-medium">{(platform as any).keyLabel}</label>
+                            </div>
+                            <input type="password" className="w-full px-3 py-2 text-sm border rounded-lg bg-background font-mono"
+                              placeholder={(platform as any).keyPlaceholder} value={getFormVal(platform.id, 'key')}
+                              onChange={e => setFormVal(platform.id, 'key', e.target.value)} />
+                            <Button size="sm" className="w-full text-xs"
+                              disabled={!getFormVal(platform.id, 'url') || !getFormVal(platform.id, 'key') || connectCatalogoMutation.isPending}
+                              onClick={() => connectCatalogoMutation.mutate({
+                                baseUrl: getFormVal(platform.id, 'url'),
+                                apiKey: getFormVal(platform.id, 'key'),
+                              })}>
+                              {connectCatalogoMutation.isPending ? <Loader2 className="w-3 h-3 animate-spin mr-1" /> : <Plug className="w-3 h-3 mr-1" />}
+                              Testar e conectar
+                            </Button>
+                          </div>
+                        ) : platform.id === 'shopify' && shopifyPrompt ? (
                           <div className="space-y-2">
                             <input className="w-full px-3 py-2 text-sm border rounded-lg bg-background"
                               placeholder="minha-loja.myshopify.com" value={shopifyShop}

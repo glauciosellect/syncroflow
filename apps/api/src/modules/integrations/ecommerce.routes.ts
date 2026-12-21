@@ -406,6 +406,121 @@ export async function ecommerceIntegrationRoutes(app: FastifyInstance) {
     return reply.send({ ok: true })
   })
 
+  // Catálogo externo (genérico): URL base + chave compartilhada, sem OAuth.
+  app.get('/ecommerce/integrations/catalogo', async (req, reply) => {
+    const { sub, wid } = req.user as { sub: string; wid?: string }
+    const workspaceId = await getWorkspaceId(sub, wid)
+    const integracao = await prisma.integration.findFirst({
+      where: { workspaceId, platform: 'catalogo' },
+      select: { id: true, status: true, shopName: true, shopUrl: true, updatedAt: true },
+    })
+    return reply.send(integracao ?? null)
+  })
+
+  app.post<{ Body: { baseUrl: string; apiKey: string; nome?: string } }>(
+    '/ecommerce/integrations/catalogo',
+    async (req, reply) => {
+      const { sub, wid } = req.user as { sub: string; wid?: string }
+      const workspaceId = await getWorkspaceId(sub, wid)
+      const { baseUrl, apiKey, nome } = z.object({
+        baseUrl: z.string().url().min(1),
+        apiKey: z.string().min(6),
+        nome: z.string().max(80).optional(),
+      }).parse(req.body)
+
+      let url: URL
+      try { url = new URL(baseUrl) } catch { return reply.status(400).send({ error: 'URL inválida' }) }
+      if (url.protocol !== 'https:' || url.username || url.password || url.port || !/^[\w.-]+\.[a-z]{2,}$/i.test(url.hostname)) return reply.status(400).send({ error: 'Use o domínio público HTTPS da loja.' })
+      if (url.hostname === 'nanahouse.com.br') url.hostname = 'www.nanahouse.com.br'
+
+      // Teste de conexão antes de salvar. Nunca registrar a chave.
+      const inicio = Date.now()
+      let conectado = false
+      let erro: string | undefined
+      try {
+        const teste = new URL('/api/catalogo/buscar', url.toString())
+        teste.searchParams.set('q', '')
+        teste.searchParams.set('limite', '1')
+        const controller = new AbortController()
+        const timer = setTimeout(() => controller.abort(), 5000)
+        let resposta: Response
+        try {
+          resposta = await fetch(teste.toString(), {
+            redirect: 'error',
+            headers: { 'x-api-key': apiKey, Accept: 'application/json' },
+            signal: controller.signal,
+          })
+        } finally { clearTimeout(timer) }
+        conectado = resposta.ok && Array.isArray((await resposta.json() as any)?.produtos)
+        if (!conectado) erro = `HTTP ${resposta.status}`
+      } catch (e: any) {
+        erro = e?.name === 'AbortError' ? 'timeout' : 'falha de conexão'
+      }
+
+      logger.info('Catalog integration test', {
+        workspaceId, conectado, latenciaMs: Date.now() - inicio,
+        ...(erro ? { erro } : {}),
+      })
+
+      if (!conectado) {
+        return reply.status(400).send({ error: `Não consegui conectar: ${erro ?? 'resposta inválida'}. Confira a URL e a chave.` })
+      }
+
+      const integracao = await prisma.integration.upsert({
+        where: { workspaceId_platform: { workspaceId, platform: 'catalogo' } },
+        create: {
+          workspaceId, platform: 'catalogo', status: 'active',
+          shopUrl: url.origin, shopName: nome?.trim() || 'Catálogo',
+          accessToken: encrypt(apiKey),
+          metadata: { tipo: 'catalogo', api: '/api/catalogo/buscar' } as any,
+        },
+        update: {
+          status: 'active', shopUrl: url.origin,
+          shopName: nome?.trim() || 'Catálogo',
+          accessToken: encrypt(apiKey),
+          metadata: { tipo: 'catalogo', api: '/api/catalogo/buscar' } as any,
+        },
+      })
+
+      return reply.send({
+        ok: true,
+        integracao: { id: integracao.id, platform: integracao.platform, shopName: integracao.shopName, shopUrl: integracao.shopUrl, status: integracao.status },
+      })
+    }
+  )
+
+  app.post('/ecommerce/integrations/catalogo/testar', async (req, reply) => {
+    const { sub, wid } = req.user as { sub: string; wid?: string }
+    const workspaceId = await getWorkspaceId(sub, wid)
+    const integracao = await prisma.integration.findFirst({
+      where: { workspaceId, platform: 'catalogo', status: 'active' },
+    })
+    if (!integracao?.shopUrl || !integracao.accessToken) {
+      return reply.status(404).send({ error: 'Catálogo não conectado' })
+    }
+    const inicio = Date.now()
+    try {
+      const teste = new URL('/api/catalogo/buscar', integracao.shopUrl)
+      teste.searchParams.set('q', '')
+      teste.searchParams.set('limite', '1')
+      const controller = new AbortController()
+      const timer = setTimeout(() => controller.abort(), 5000)
+      let resposta: Response
+      try {
+        resposta = await fetch(teste.toString(), {
+          redirect: 'error',
+          headers: { 'x-api-key': decrypt(integracao.accessToken), Accept: 'application/json' },
+          signal: controller.signal,
+        })
+      } finally { clearTimeout(timer) }
+      if (!resposta.ok) return reply.status(502).send({ error: `HTTP ${resposta.status}` })
+      const dados = await resposta.json() as any
+      return reply.send({ ok: true, produtos: Array.isArray(dados?.produtos) ? dados.produtos.length : 0, latenciaMs: Date.now() - inicio })
+    } catch (e: any) {
+      return reply.status(502).send({ error: e?.name === 'AbortError' ? 'timeout' : 'falha de conexão' })
+    }
+  })
+
   // ─── OAuth: iniciar autorização ───────────────────────────────────────────
   app.get<{ Params: { platform: string } }>(
     '/ecommerce/integrations/:platform/connect',

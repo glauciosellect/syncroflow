@@ -4,6 +4,8 @@ import { decrypt } from '../../lib/crypto'
 import { logger } from '../../lib/logger'
 import { notifySyncrolex } from '../../lib/syncrolex-webhook'
 import { getWhatsAppProvider } from '../channels/whatsapp/provider.factory'
+import { buildSystemPrompt, retrieveContext, channelStyleHint } from './ai.service'
+import { getActiveLearnings } from './agent-learning.service'
 
 const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY })
 
@@ -80,6 +82,20 @@ export const AGENT_TOOLS: Anthropic.Tool[] = [
     },
   },
   {
+    name: 'buscar_produto',
+    description: 'Consulta o catálogo publicado da loja em tempo real para responder sobre produtos, preços, promoções e links. Use SEMPRE antes de informar preço, desconto, disponibilidade ou link de compra. Nunca invente itens, valores ou links.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        termo: { type: 'string', description: 'Termo buscado pelo cliente, ex.: "air fryer", "taças", "organizador". Pode ficar vazio para listar destaques.' },
+        categoria: { type: 'string', description: 'Categoria opcional para filtrar, ex.: Cozinha, Mesa, Organização' },
+        preco_min: { type: 'number', description: 'Preço mínimo opcional em reais' },
+        preco_max: { type: 'number', description: 'Preço máximo opcional em reais' },
+      },
+      required: [],
+    },
+  },
+  {
     name: 'transferir_para_humano',
     description: 'Transfere o atendimento para um operador humano. Use APENAS quando: (1) o cliente solicitar explicitamente falar com humano, (2) a situação for muito sensível ou complexa, (3) o cliente estiver claramente insatisfeito após tentativas de resolver, (4) a solicitação envolver cancelamento ou reembolso.',
     input_schema: {
@@ -115,6 +131,7 @@ export async function executeTool(
     if (toolName === 'agendar_horario') return await toolAgendarHorario(toolInput, ctx)
     if (toolName === 'criar_lead') return await toolCriarLead(toolInput, ctx)
     if (toolName === 'verificar_estoque') return await toolVerificarEstoque(toolInput, ctx)
+    if (toolName === 'buscar_produto') return await toolBuscarProduto(toolInput, ctx)
     if (toolName === 'transferir_para_humano') return await toolTransferirHumano(toolInput, ctx)
     return `Ferramenta ${toolName} não reconhecida.`
   } catch (err: any) {
@@ -464,7 +481,160 @@ async function toolCriarLead(input: Record<string, any>, ctx: ToolExecutionConte
 
 // ─── Tool: Verificar Estoque ──────────────────────────────────────────────────
 
+// 🔧 Catálogo externo (integração genérica) 🔧🔧🔧🔧🔧🔧🔧🔧🔧🔧🔧🔧🔧
+
+interface CatalogoProduto {
+  id: string | number
+  titulo: string
+  descricao?: string
+  categoria?: string
+  plataforma?: string
+  loja?: string
+  preco?: string
+  precoOriginal?: string
+  desconto?: string
+  imagem?: string
+  urlPagina?: string
+  linkAfiliado?: string
+  precoAtualizadoEm?: string
+  status?: string
+  precoConfiavel?: boolean
+}
+
+function precoParaNumero(valor: unknown): number | null {
+  if (typeof valor === 'number' && isFinite(valor)) return valor
+  const texto = String(valor ?? '').replace(/[^\d,.-]/g, '').replace(/\.(?=\d{3}(\D|$))/g, '').replace(',', '.')
+  const numero = Number(texto)
+  return isFinite(numero) && numero > 0 ? numero : null
+}
+
+function dataLegivel(valor?: string): string {
+  if (!valor) return 'data não informada'
+  const data = new Date(valor)
+  if (isNaN(data.getTime())) return 'data não informada'
+  return data.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric' })
+}
+
+async function buscarNoCatalogo(
+  termo: string,
+  ctx: ToolExecutionContext,
+  filtros: { categoria?: string; preco_min?: number; preco_max?: number } = {}
+): Promise<CatalogoProduto[] | null> {
+  const inicio = Date.now()
+  const integracao = await prisma.integration.findFirst({
+    where: { workspaceId: ctx.workspaceId, platform: 'catalogo', status: 'active' },
+  })
+
+  if (!integracao?.shopUrl || !integracao.accessToken) return null
+
+  let produtos: CatalogoProduto[] = []
+  let erro: string | undefined
+
+  try {
+    const base = integracao.shopUrl.replace(/\/+$/, '')
+    const url = new URL(`${base}/api/catalogo/buscar`)
+    url.searchParams.set('q', String(termo ?? '').slice(0, 120))
+    url.searchParams.set('limite', '5')
+    if (filtros.categoria) url.searchParams.set('categoria', filtros.categoria.slice(0, 80))
+
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), 4000)
+    let resposta: Response
+    try {
+      resposta = await fetch(url.toString(), {
+        redirect: 'error',
+        headers: { 'x-api-key': decrypt(integracao.accessToken), Accept: 'application/json' },
+        signal: controller.signal,
+      })
+    } finally {
+      clearTimeout(timer)
+    }
+
+    if (!resposta.ok) {
+      erro = `HTTP ${resposta.status}`
+    } else {
+      const dados = await resposta.json() as any
+      produtos = Array.isArray(dados?.produtos) ? dados.produtos.slice(0, 5) : []
+    }
+  } catch (e: any) {
+    erro = e?.name === 'AbortError' ? 'timeout' : 'falha de conexão'
+  }
+
+  if (filtros.preco_min != null || filtros.preco_max != null) {
+    produtos = produtos.filter(p => {
+      const valor = precoParaNumero(p.preco)
+      if (valor == null) return false
+      if (filtros.preco_min != null && valor < filtros.preco_min) return false
+      if (filtros.preco_max != null && valor > filtros.preco_max) return false
+      return true
+    })
+  }
+
+  logger.info('Catalog lookup', {
+    workspaceId: ctx.workspaceId,
+    termo: String(termo ?? '').slice(0, 80),
+    quantidade: produtos.length,
+    latenciaMs: Date.now() - inicio,
+    ...(erro ? { erro } : {}),
+  })
+
+  return produtos
+}
+
+function formatarProdutosCatalogo(produtos: CatalogoProduto[]): string {
+  return produtos.map((p, indice) => {
+    const partes = [`${indice + 1}. ${p.titulo}`]
+    if (p.preco) {
+      partes.push(p.precoConfiavel === false
+        ? `preço de ${dataLegivel(p.precoAtualizadoEm)}: ${p.preco} (pode ter mudado)`
+        : `preço de ${dataLegivel(p.precoAtualizadoEm)}: ${p.preco}`)
+    }
+    if (p.desconto) partes.push(`desconto: ${p.desconto}`)
+    if (p.plataforma) partes.push(`plataforma: ${p.plataforma}`)
+    if (p.status && p.status !== 'ativo') partes.push(`status: ${p.status}`)
+    if (p.urlPagina) partes.push(`página: ${p.urlPagina}`)
+    if (p.linkAfiliado) partes.push(`link de compra: ${p.linkAfiliado}`)
+    return partes.join(' | ')
+  }).join('\n')
+}
+
+async function toolBuscarProduto(input: Record<string, any>, ctx: ToolExecutionContext): Promise<string> {
+  const termo = String(input.termo ?? '').trim()
+  const categoria = input.categoria ? String(input.categoria).trim() : undefined
+  const produtos = await buscarNoCatalogo(termo, ctx, {
+    categoria,
+    preco_min: input.preco_min != null ? Number(input.preco_min) : undefined,
+    preco_max: input.preco_max != null ? Number(input.preco_max) : undefined,
+  })
+
+  if (produtos == null) {
+    return 'Não consegui consultar o catálogo de produtos agora. Não vou inventar itens ou preços; posso te colocar em contato com a equipe.'
+  }
+  if (produtos.length === 0) {
+    return `Não encontrei ${termo ? `"` + termo + `"` : 'produtos'} no catálogo publicado. Posso te mostrar as categorias disponíveis ou alguns destaques — qual você prefere?`
+  }
+
+  return `Encontrei ${produtos.length} produto(s) no catálogo:\n${formatarProdutosCatalogo(produtos)}\n\nA compra e a entrega são feitas na plataforma de origem. Envie o link da página para o cliente ver os detalhes; se ele quiser comprar, envie o link de compra.`
+}
+
+
+// 🔧 Tool: Verificar Estoque 🔧🔧🔧🔧🔧🔧🔧🔧🔧🔧🔧🔧🔧
+
 async function toolVerificarEstoque(input: Record<string, any>, ctx: ToolExecutionContext): Promise<string> {
+  const catalogo = await prisma.integration.findFirst({
+    where: { workspaceId: ctx.workspaceId, platform: 'catalogo', status: 'active' },
+  })
+  if (catalogo?.shopUrl && catalogo.accessToken) {
+    const produtos = await buscarNoCatalogo(String(input.nome_produto ?? ''), ctx)
+    if (produtos == null) {
+      return `Não consegui consultar o catálogo agora. Não vou afirmar disponibilidade de "${input.nome_produto}".`
+    }
+    if (produtos.length === 0) {
+      return `Não encontrei "${input.nome_produto}" no catálogo publicado. Posso te mostrar os destaques ou outras categorias.`
+    }
+    return `Encontrei no catálogo publicado:\n${formatarProdutosCatalogo(produtos)}\n\nA Nana House não mantém estoque próprio: a disponibilidade e a entrega são da plataforma de origem. Envie o link da página para o cliente conferir.`
+  }
+
   const integration = await prisma.integration.findFirst({
     where: {
       workspaceId: ctx.workspaceId,
@@ -536,6 +706,33 @@ async function toolTransferirHumano(input: Record<string, any>, ctx: ToolExecuti
 
 // ─── Motor principal: LLM com Tool Use ───────────────────────────────────────
 
+// 🚀 Versão do fluxo normal que usa tools quando o agente as habilitou 🚀
+export async function processAgentResponseComTools(opts: {
+  channelType?: string
+  agent: any
+  conversationHistory: { role: 'user' | 'assistant'; content: string }[]
+  userMessage: string
+  agentId: string
+  ctx: ToolExecutionContext
+}): Promise<{ content: string; creditsUsed: number; toolsUsed: string[] }> {
+  const { agent, conversationHistory, userMessage, agentId, ctx } = opts
+  const [knowledgeContext, learnings] = await Promise.all([
+    retrieveContext(userMessage, agentId),
+    getActiveLearnings(agentId),
+  ])
+  const systemPrompt = buildSystemPrompt(agent, agent.config, knowledgeContext, learnings) + channelStyleHint(opts.channelType)
+  const enabledTools: string[] | undefined = (agent.config?.webhookEvents as any)?.enabledTools ?? undefined
+  return processAgentWithTools({
+    agent,
+    systemPrompt,
+    conversationHistory,
+    userMessage,
+    ctx,
+    enabledTools,
+  })
+}
+
+
 export async function processAgentWithTools(opts: {
   agent: { id: string; llmModel: string; config?: any }
   systemPrompt: string
@@ -553,6 +750,12 @@ export async function processAgentWithTools(opts: {
     ? AGENT_TOOLS.filter(t => enabledTools.includes(t.name))
     : AGENT_TOOLS
 
+  // Regra extra quando a tool de catálogo estiver ativa: consultar antes de falar de preço/link.
+  let promptFinal = systemPrompt
+  if (tools.some(t => t.name === 'buscar_produto')) {
+    promptFinal += `\n\nCATÁLOGO DE PRODUTOS (prioridade máxima): quando o cliente perguntar de produto, preço, promoção, disponibilidade ou link, use SEMPRE a ferramenta buscar_produto antes de responder. Nunca invente produto, preço ou disponibilidade. Envie primeiro o link da página do produto; se o cliente quiser comprar, envie o link de compra retornado. Informe que a compra e a entrega são feitas na plataforma de origem. Não prometa estoque ou prazo de entrega da Nana House. Se não encontrar, diga que não encontrou e ofereça categorias/destaques.`
+  }
+
   const messages: Anthropic.MessageParam[] = [
     ...conversationHistory.map(m => ({ role: m.role, content: m.content })),
     { role: 'user', content: userMessage },
@@ -568,7 +771,7 @@ export async function processAgentWithTools(opts: {
     const response = await anthropic.messages.create({
       model,
       max_tokens: 2048,
-      system: systemPrompt,
+      system: promptFinal,
       tools: tools.length > 0 ? tools : undefined,
       messages,
     })

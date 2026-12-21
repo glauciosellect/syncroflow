@@ -1,4 +1,5 @@
 import { createWorker } from '../../lib/queue'
+import { processAgentResponseComTools } from '../ai/agent-tools'
 import { prisma } from '../../lib/prisma'
 import { processAgentResponse, detectIntention, detectFlow, processIncomingMedia } from '../ai/ai.service'
 import { getWhatsAppProvider } from '../channels/whatsapp/provider.factory'
@@ -710,6 +711,7 @@ ${text}`
       let responseText: string = ''
       let forceHandoff: string | null = null
       let creditsUsed = 0
+      let toolsUsed: string[] = []
 
       const convHistory = history.map((m) => ({
         role: m.role === 'USER' ? 'user' : 'assistant',
@@ -936,13 +938,21 @@ ${text}`
 - REGRA DE AGENDAMENTO CRÍTICA: Você NUNCA cria, confirma, cancela ou altera eventos no calendário. O sistema faz isso automaticamente quando detecta palavras como "agendar", "marcar", "consulta" com data/hora. Sua função é APENAS coletar nome, telefone e preferência de horário e dizer "Perfeito! Vou registrar seu agendamento." — NUNCA diga que já agendou ou confirme um horário específico, pois você não tem acesso direto ao calendário.]`
 
         const agendaContext = await getAgendaContextForPrompt(channel.workspaceId, contact.name ?? undefined)
-        const aiRes = await processAgentResponse({
+        const options = {
           agent: agent as any,
           conversationHistory,
           userMessage: text + contactContext + flowContext + privacyContext + agendaContext + docAiNote,
           agentId: agent.id,
           channelType,
-        })
+        }
+        const enabled = (config?.webhookEvents as any)?.enabledTools
+        const aiRes = Array.isArray(enabled) && enabled.includes('buscar_produto')
+          ? await processAgentResponseComTools({ ...options, ctx: {
+              workspaceId: channel.workspaceId, agentId: agent.id,
+              contactPhone: contactPhone || undefined, contactName: contact.name || undefined,
+            } })
+          : await processAgentResponse(options)
+        if ('toolsUsed' in aiRes && Array.isArray(aiRes.toolsUsed)) toolsUsed = aiRes.toolsUsed
         responseText = aiRes.content
         creditsUsed = aiRes.creditsUsed
       }
@@ -953,7 +963,8 @@ ${text}`
       }
 
       const aiMsg = await prisma.message.create({
-        data: { conversationId: conversation.id, role: 'ASSISTANT', content: responseText, creditsUsed },
+        data: { conversationId: conversation.id, role: 'ASSISTANT', content: responseText, creditsUsed,
+          ...(toolsUsed.length ? { metadata: { toolsUsed } } : {}) },
       })
       try { emitNewMessage(channel.workspaceId, conversation.id, aiMsg) } catch {}
 

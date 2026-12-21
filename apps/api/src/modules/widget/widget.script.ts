@@ -90,7 +90,14 @@ export const WIDGET_SCRIPT = String.raw`(function () {
 
     function add(text, me, id) {
       if (id) { if (state.seen[id]) return; state.seen[id] = 1; }
-      var d = document.createElement('div'); d.className = 'm ' + (me ? 'me' : 'bot'); d.textContent = text;
+      var d = document.createElement('div'); d.className = 'm ' + (me ? 'me' : 'bot');
+      String(text).split(/(https:\/\/[^\s<>"()]+[^\s<>"().,;!?])/gi).forEach(function(part, i) {
+        if (me || i % 2 === 0) { d.appendChild(document.createTextNode(part)); return; }
+        var link = document.createElement('a');
+        link.href = part; link.textContent = part; link.target = '_blank';
+        link.rel = 'noopener noreferrer'; link.style.overflowWrap = 'anywhere';
+        d.appendChild(link);
+      });
       ms.appendChild(d); ms.scrollTop = ms.scrollHeight;
     }
     add(cfg.welcomeMessage, false);
