@@ -124,7 +124,10 @@ export function startMessageWorker() {
         where: { id: channelId },
         include: { agentChannels: { include: { agent: { include: { config: true, intentions: true, flows: { where: { isActive: true } } } } } } },
       })
-      if (!channel || !channel.isActive) return
+      if (!channel || !channel.isActive) {
+        console.log(`[WORKER] canal inativo ou inexistente — descartado (channelId: ${channelId}, channelType: ${channelType})`)
+        return
+      }
 
       const MEDIA_CREDITS = 2
       let from: string, name: string, text: string | undefined

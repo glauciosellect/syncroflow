@@ -281,7 +281,7 @@ export async function metaIntegrationRoutes(app: FastifyInstance) {
         } else {
           await prisma.channel.update({
             where: { id: existing.id },
-            data: { config: { ...(existing.config as any), ...configData } },
+            data: { isActive: true, config: { ...(existing.config as any), ...configData } },
           })
           igChannelId = existing.id
         }
@@ -358,6 +358,7 @@ export async function metaIntegrationRoutes(app: FastifyInstance) {
             await prisma.channel.update({
               where: { id: existing.id },
               data: {
+                isActive: true,
                 config: {
                   ...(existing.config as any),
                   pageAccessToken: longPageToken,
@@ -391,6 +392,7 @@ export async function metaIntegrationRoutes(app: FastifyInstance) {
             await prisma.channel.update({
               where: { id: existing.id },
               data: {
+                isActive: true,
                 config: {
                   ...(existing.config as any),
                   pageAccessToken: longPageToken,
