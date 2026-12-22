@@ -14,6 +14,7 @@ import { detectUrgency, sendUrgencyAlert, shouldSendUrgencyAlert, buildUrgencyRe
 import { handleDocumentTurn } from '../documents/document-flow'
 import { notifySyncrolex } from '../../lib/syncrolex-webhook'
 import { fetchComment, replyToComment, shortenForTikTok, type TikTokConfig } from '../../lib/tiktok'
+import { buscarNomeRemetenteMeta, isNomeGenerico, primeiroNome } from '../../lib/meta-profile'
 import { aiPromisedHandoff } from '../../lib/handoff'
 import { moveToWaitingHuman, DEFAULT_HANDOFF_REPLY } from '../urgency/handoff.service'
 import axios from 'axios'
@@ -344,6 +345,14 @@ ${text}`
       })
       let isNewContact = !contact
 
+      // Instagram/Facebook: o webhook não traz o nome. Busca o perfil com o token do canal só quando
+      // o contato é novo ou ainda está com nome genérico ("Usuário"); nome real ou editado nunca é tocado.
+      let nomePerfilMeta: string | null = null
+      if ((channelType === 'META' || channelType === 'INSTAGRAM' || channelType === 'FACEBOOK') && (!contact || isNomeGenerico(contact.name))) {
+        nomePerfilMeta = await buscarNomeRemetenteMeta(channelType, channel.config as any, from!)
+        if (nomePerfilMeta) name = nomePerfilMeta
+      }
+
       // Contato importado manualmente (sem canal ainda) pode já existir com
       // o mesmo telefone — completa esse registro em vez de duplicar.
       if (!contact && channelType === 'WHATSAPP') {
@@ -357,6 +366,10 @@ ${text}`
             data: { channelId, externalId: from, name: orphanContact.name || name },
           })
         }
+      }
+
+      if (contact && nomePerfilMeta && isNomeGenerico(contact.name)) {
+        contact = await prisma.contact.update({ where: { id: contact.id }, data: { name: nomePerfilMeta } })
       }
 
       if (!contact) {
@@ -921,7 +934,7 @@ ${text}`
         // Verifica se a IA já se apresentou em alguma mensagem anterior do histórico
         const alreadyIntroduced = !!widgetWelcome || history.some(m => m.role === 'ASSISTANT' && m.content.length > 0)
         const contactContext = (isNewContact && !alreadyIntroduced)
-          ? `\n\n[CONTEXTO INTERNO — NÃO MENCIONE AO USUÁRIO: Este é o PRIMEIRO contato desta pessoa e você ainda não se apresentou. Apresente-se pelo seu nome UMA única vez nesta mensagem.${contactPhone ? ` O número de WhatsApp dela já está registrado: ${contactPhone}. NÃO peça o número, você já tem.` : ''}]`
+          ? `\n\n[CONTEXTO INTERNO — NÃO MENCIONE AO USUÁRIO: Este é o PRIMEIRO contato desta pessoa e você ainda não se apresentou. Apresente-se pelo seu nome UMA única vez nesta mensagem.${primeiroNome(contact.name) ? ` Chame a pessoa pelo primeiro nome: ${primeiroNome(contact.name)}.` : ''}${contactPhone ? ` O número de WhatsApp dela já está registrado: ${contactPhone}. NÃO peça o número, você já tem.` : ''}]`
           : `\n\n[CONTEXTO INTERNO — NÃO MENCIONE AO USUÁRIO: Você já se apresentou anteriormente. ${nomeReal ? `O nome desta pessoa é ${nomeReal}.` : 'Você AINDA NÃO SABE o nome desta pessoa: pergunte de forma leve na sua resposta, sem travar o atendimento.'}${contactPhone ? ` O número de WhatsApp já está registrado: ${contactPhone}. NÃO peça o número, você já tem.` : ''} NÃO diga seu nome novamente. NÃO diga "Olá, sou [nome]". Responda diretamente ao que foi perguntado. A conversa já está em andamento.]`
 
         const flowContext = activeFlow
