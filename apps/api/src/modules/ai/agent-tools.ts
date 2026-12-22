@@ -20,6 +20,8 @@ export const AGENT_TOOLS: Anthropic.Tool[] = [
       properties: {
         numero_pedido: { type: 'string', description: 'Número ou ID do pedido' },
         telefone_cliente: { type: 'string', description: 'Telefone do cliente para buscar pedidos por telefone quando não souber o número' },
+        plataforma: { type: 'string', description: 'Plataforma da compra em lojas de afiliados (ex: Hotmart, Kiwify). Só para catálogo de afiliados.' },
+        email_cliente: { type: 'string', description: 'E-mail usado na compra, para confirmar a identidade do comprador (catálogo de afiliados)' },
       },
       required: [],
     },
@@ -146,6 +148,14 @@ async function toolConsultarPedido(input: Record<string, any>, ctx: ToolExecutio
   const { numero_pedido, telefone_cliente } = input
   const phone = telefone_cliente ?? ctx.contactPhone
 
+  // Catálogo de afiliados (ex.: Nana House): consulta honesta, só o que a loja realmente sabe
+  const catalogo = await prisma.integration.findFirst({
+    where: { workspaceId: ctx.workspaceId, platform: 'catalogo', status: 'active' },
+  })
+  if (catalogo?.shopUrl && catalogo.accessToken) {
+    return await consultarPedidoCatalogo(catalogo, input, phone)
+  }
+
   // Busca integração Nuvemshop ou Shopify ativa no workspace
   const integration = await prisma.integration.findFirst({
     where: {
@@ -200,6 +210,51 @@ async function toolConsultarPedido(input: Record<string, any>, ctx: ToolExecutio
   }
 
   return 'Não encontrei pedidos com essas informações. Por favor, informe o número do pedido para que eu possa verificar.'
+}
+
+const AVISO_SEM_ACESSO =
+  'Não tenho acesso ao pedido nessa plataforma (Amazon, Shein, TikTok Shop e similares não informam a compra a quem divulga o link). ' +
+  'Oriente o cliente a abrir "Meus pedidos" no app ou site onde comprou. Se ele quiser, ofereça chamar um atendente humano. Não invente status nem prazo.'
+
+async function consultarPedidoCatalogo(
+  integracao: { shopUrl: string | null; accessToken: string | null },
+  input: Record<string, any>,
+  phone?: string | null
+): Promise<string> {
+  const codigo = String(input.numero_pedido ?? '').trim().slice(0, 80)
+  const plataforma = String(input.plataforma ?? '').trim().slice(0, 40)
+  const email = String(input.email_cliente ?? '').trim().slice(0, 120)
+  if (!codigo || (!email && !phone)) {
+    return 'Para consultar a compra preciso do código do pedido e do e-mail (ou telefone) usado na compra, para confirmar que é o comprador. ' + AVISO_SEM_ACESSO
+  }
+  try {
+    const base = String(integracao.shopUrl).replace(/\/+$/, '')
+    const url = new URL(`${base}/api/catalogo/pedido`)
+    url.searchParams.set('codigo', codigo)
+    if (plataforma) url.searchParams.set('plataforma', plataforma)
+    if (email) url.searchParams.set('email', email)
+    else if (phone) url.searchParams.set('telefone', String(phone).replace(/\D/g, ''))
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), 4000)
+    let res: Response
+    try {
+      res = await fetch(url.toString(), {
+        redirect: 'error',
+        headers: { 'x-api-key': decrypt(integracao.accessToken as string), Accept: 'application/json' },
+        signal: controller.signal,
+      })
+    } finally {
+      clearTimeout(timer)
+    }
+    if (!res.ok) return 'Não consegui consultar a compra agora. ' + AVISO_SEM_ACESSO
+    const d = await res.json() as any
+    if (typeof d?.mensagem === 'string' && d.mensagem) {
+      return d.mensagem + (d.transferir_humano ? ' Ofereça chamar um atendente humano.' : '') + ' Não invente status nem prazo.'
+    }
+    return 'Não encontrei essa compra nos registros. ' + AVISO_SEM_ACESSO
+  } catch {
+    return 'Não consegui consultar a compra agora. ' + AVISO_SEM_ACESSO
+  }
 }
 
 function mapNuvemshopStatus(paymentStatus: string, shippingStatus: string): string {
