@@ -56,6 +56,7 @@ import { rbacRoutes } from './modules/rbac/rbac.routes'
 import { statusRoutes } from './modules/status/status.routes'
 import { templateRoutes, seedTemplates } from './modules/templates/templates.routes'
 import { publicMessageRoutes } from './modules/public-api/messages.routes'
+import { publicAtendimentoRoutes } from './modules/public-api/atendimento.routes'
 import { startTrainingWorker } from './modules/ai/training.worker'
 import { startMessageWorker } from './modules/webhooks/message.worker'
 import { startWelcomeWorker } from './modules/welcome/welcome.worker'
@@ -228,6 +229,7 @@ async function bootstrap() {
   // M10 — Templates
   await app.register(templateRoutes)
   await app.register(publicMessageRoutes)
+  await app.register(publicAtendimentoRoutes)
 
   startTrainingWorker()
   startMessageWorker()
