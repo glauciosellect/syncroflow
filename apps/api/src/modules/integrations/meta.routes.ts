@@ -281,13 +281,19 @@ export async function metaIntegrationRoutes(app: FastifyInstance) {
         } else {
           await prisma.channel.update({
             where: { id: existing.id },
-            data: { isActive: true, config: { ...(existing.config as any), ...configData } },
+            data: {
+              isActive: true,
+              // Atualiza também o nome do cartão com o @ atual da conta (a conta pode ter mudado de @).
+              ...(ig.username || ig.name ? { name: ig.username ? `@${ig.username}` : ig.name } : {}),
+              config: { ...(existing.config as any), ...configData },
+            },
           })
           igChannelId = existing.id
         }
         // Inscreve o webhook da conta IG para este app receber os DMs (fluxo instagram-login).
         await setupInstagramLoginWebhook(ig.igUserId, ig.accessToken, igChannelId)
-        const successMsg = ig.username ? `Conectado: @${ig.username}` : 'Instagram conectado'
+        const igLabel = ig.username ? `@${ig.username}` : (ig.name || 'Instagram')
+        const successMsg = existing ? `Canal reconectado e reativado: ${igLabel}` : `Novo canal conectado: ${igLabel}`
         return reply.redirect(`${FRONTEND_URL}/settings?meta_success=${encodeURIComponent(successMsg)}`)
       } catch (err: any) {
         const igError = err?.response?.data?.error_message || err?.response?.data?.error?.message
@@ -325,6 +331,7 @@ export async function metaIntegrationRoutes(app: FastifyInstance) {
       }
 
       const created: string[] = []
+      const reconnected: string[] = []
       for (const page of pages) {
         // Troca o page token curto por um de longa duração usando o userToken longo
         const longPageToken = await getLongLivedPageToken(page.access_token, longToken)
@@ -352,21 +359,27 @@ export async function metaIntegrationRoutes(app: FastifyInstance) {
               },
             })
             await setupMetaWebhook(page.id, longPageToken, channel.id, 'instagram')
-            created.push(ig.username || ig.name)
+            created.push(ig.username ? `@${ig.username}` : ig.name)
           } else {
             // Atualiza o token existente e reconfigura webhook
             await prisma.channel.update({
               where: { id: existing.id },
               data: {
                 isActive: true,
+                // Nome do cartão e @ passam a refletir a conta atual da Meta.
+                ...(ig.username || ig.name ? { name: ig.username ? `@${ig.username}` : ig.name } : {}),
                 config: {
                   ...(existing.config as any),
                   pageAccessToken: longPageToken,
+                  pageId: page.id,
+                  igUsername: ig.username,
+                  igName: ig.name,
                   tokenExpiresAt: new Date(Date.now() + 60 * 24 * 60 * 60 * 1000).toISOString(),
                 },
               },
             })
             await setupMetaWebhook(page.id, longPageToken, existing.id, 'instagram')
+            reconnected.push(ig.username ? `@${ig.username}` : ig.name)
           }
         } else if (channelType === 'facebook') {
           const existing = await prisma.channel.findFirst({
@@ -393,6 +406,8 @@ export async function metaIntegrationRoutes(app: FastifyInstance) {
               where: { id: existing.id },
               data: {
                 isActive: true,
+                // Nome do cartão = nome atual da Página.
+                ...(page.name ? { name: page.name } : {}),
                 config: {
                   ...(existing.config as any),
                   pageAccessToken: longPageToken,
@@ -401,13 +416,15 @@ export async function metaIntegrationRoutes(app: FastifyInstance) {
               },
             })
             await setupMetaWebhook(page.id, longPageToken, existing.id, 'facebook')
+            reconnected.push(page.name)
           }
         }
       }
 
-      const successMsg = created.length > 0
-        ? `Conectado: ${created.join(', ')}`
-        : 'Canal já estava conectado'
+      const partes: string[] = []
+      if (created.length > 0) partes.push(`Novo canal conectado: ${created.join(', ')}`)
+      if (reconnected.length > 0) partes.push(`Canal reconectado e reativado: ${reconnected.join(', ')}`)
+      const successMsg = partes.length > 0 ? partes.join(' · ') : 'Nenhum canal novo encontrado nesta conta'
 
       return reply.redirect(`${FRONTEND_URL}/settings?meta_success=${encodeURIComponent(successMsg)}`)
     } catch (err: any) {

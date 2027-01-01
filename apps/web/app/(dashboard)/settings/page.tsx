@@ -587,7 +587,7 @@ function ChannelsTab() {
     const success = searchParams.get('meta_success')
     const error = searchParams.get('meta_error')
     if (success) {
-      toast({ title: 'Instagram/Facebook conectado!', description: decodeURIComponent(success) })
+      toast({ title: 'Instagram/Facebook', description: decodeURIComponent(success) })
       qc.invalidateQueries({ queryKey: ['channels'] })
     }
     if (error) {
@@ -696,7 +696,7 @@ function ChannelsTab() {
 
   const deleteMutation = useMutation({
     mutationFn: (id: string) => api.delete(`/channels/${id}`),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ['channels'] }); toast({ title: 'Canal desconectado' }) },
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ['channels'] }); toast({ title: 'Canal desconectado', description: 'O canal foi pausado: o cartão, o histórico e o agente vinculado continuam salvos. Para voltar a atender, reconecte.' }) },
     onError: (err: any) => toast({ title: 'Erro ao desconectar', description: err.response?.data?.error || 'Tente novamente', variant: 'destructive' }),
   })
 
@@ -781,7 +781,13 @@ function ChannelsTab() {
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between flex-wrap gap-3">
-        <p className="text-sm text-gray-500">Conecte seus canais de atendimento e vincule agentes a cada um.</p>
+        <div className="space-y-1">
+          <p className="text-sm text-gray-500">Conecte seus canais de atendimento e vincule agentes a cada um.</p>
+          <p className="text-xs text-gray-400">
+            Instagram e Facebook usam a conta que está logada neste navegador: para conectar outra conta, entre nela no Instagram/Facebook antes.
+            Desconectar apenas pausa o canal; o cartão, o histórico e o agente continuam salvos, e reconectar reativa tudo e atualiza o nome.
+          </p>
+        </div>
         <div className="flex gap-2 flex-wrap">
           <Button variant="outline" size="sm" onClick={() => setShowVirtualNumberForm(true)}
             className="border-green-200 text-green-700 hover:bg-green-50">
